@@ -1,0 +1,10 @@
+{
+  "projectId": "finsight-ca",
+  "appId": "1:743127419741:web:b557f7bc2da169634fb6b4",
+  "apiKey": "AIzaSyBY8yl8c6-o2KIGlTLjFsbe0MTJLhdgiJE",
+  "authDomain": "finsight-ca.firebaseapp.com",
+  "firestoreDatabaseId": "(default)",
+  "storageBucket": "finsight-ca.firebasestorage.app",
+  "messagingSenderId": "743127419741",
+  "measurementId": "G-3NLEFBHZVN"
+}

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Search,
   Plus,
@@ -16,13 +16,14 @@ import {
   Table as TableIcon,
   ShieldAlert,
   Bot,
+  Trash2,
 } from 'lucide-react';
 import {
   computeMissingDocsForClient,
   maskIdentifier,
   usePractice,
 } from '../context/PracticeContext';
-import { SMART_ONBOARDING_CHECKLISTS } from '../data/seedData';
+import { SMART_ONBOARDING_CHECKLISTS } from '../data/practiceDefaults';
 import {
   Client,
   ClientStatus,
@@ -53,6 +54,7 @@ export const ClientsPage: React.FC = () => {
     addClient,
     updateClient,
     setClientStatus,
+    deleteClient,
     addDocument,
     updateDocumentStatus,
     createDocumentRequest,
@@ -71,6 +73,7 @@ export const ClientsPage: React.FC = () => {
   const [formOpen, setFormOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<Client | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<Client | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Client | null>(null);
 
   const [detailTab, setDetailTab] = useState<ClientTab>('overview');
   const [requestModalOpen, setRequestModalOpen] = useState(false);
@@ -96,11 +99,17 @@ export const ClientsPage: React.FC = () => {
   const [fServices, setFServices] = useState(
     SMART_ONBOARDING_CHECKLISTS['Private Limited'].defaultServices.join(', ')
   );
-  const [fEmp, setFEmp] = useState(employees[0]?.id || 'emp-1');
+  const [fEmp, setFEmp] = useState(employees[0]?.id || currentUser.id);
   const [fOnboard, setFOnboard] = useState(new Date().toISOString().slice(0, 10));
   const [fNotes, setFNotes] = useState('');
   const [fStatus, setFStatus] = useState<ClientStatus>('Active');
   const [formError, setFormError] = useState('');
+
+  useEffect(() => {
+    if (!fEmp || !employees.some((e) => e.id === fEmp)) {
+      setFEmp(employees[0]?.id || currentUser.id);
+    }
+  }, [employees, currentUser.id, fEmp]);
 
   const handleTypeChange = (nextType: ClientType) => {
     setFType(nextType);
@@ -125,7 +134,7 @@ export const ClientsPage: React.FC = () => {
     setFTan('');
     setFFy(selectedFY);
     setFServices(SMART_ONBOARDING_CHECKLISTS['Private Limited'].defaultServices.join(', '));
-    setFEmp(employees[0]?.id || 'emp-1');
+    setFEmp(employees[0]?.id || currentUser.id);
     setFOnboard(new Date().toISOString().slice(0, 10));
     setFNotes('');
     setFStatus('Active');
@@ -160,7 +169,7 @@ export const ClientsPage: React.FC = () => {
   const handleSaveClient = (e: React.FormEvent) => {
     e.preventDefault();
     if (!fName.trim() || !fPan.trim() || !fEmail.trim()) {
-      setFormError('Client name, Demo PAN, and Email are required.');
+      setFormError('Client name, PAN, and Email are required.');
       return;
     }
     const template = SMART_ONBOARDING_CHECKLISTS[fType];
@@ -287,9 +296,9 @@ export const ClientsPage: React.FC = () => {
                 </span>
               </div>
               <p className="text-xs text-slate-400 mt-0.5 font-mono">
-                {selectedClient.clientCode} · {selectedClient.type} · Demo PAN:{' '}
+                {selectedClient.clientCode} · {selectedClient.type} · PAN:{' '}
                 {maskIdentifier(selectedClient.pan, settings.preferences.maskSensitiveIds)}
-                {selectedClient.gstin ? ` · Demo GSTIN: ${selectedClient.gstin}` : ''}
+                {selectedClient.gstin ? ` · GSTIN: ${selectedClient.gstin}` : ''}
               </p>
             </div>
           </div>
@@ -325,12 +334,20 @@ export const ClientsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setArchiveTarget(selectedClient)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-rose-400 bg-[#0B1426] border border-[#223559] rounded-lg hover:bg-rose-950/40 whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-amber-300 bg-[#0B1426] border border-[#223559] rounded-lg hover:bg-amber-950/30 whitespace-nowrap"
               >
                 <Archive className="w-3.5 h-3.5" />
                 Archive
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setDeleteTarget(selectedClient)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-rose-300 bg-rose-500/10 border border-rose-500/35 rounded-lg hover:bg-rose-500/20 whitespace-nowrap"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Delete
+            </button>
           </div>
         </div>
 
@@ -366,7 +383,7 @@ export const ClientsPage: React.FC = () => {
             <div className="lg:col-span-7 bg-[#0B1426] border border-[#1E2E4E] rounded-xl p-5 space-y-5">
               <div>
                 <h2 className="text-sm font-semibold text-slate-100 font-display mb-3">
-                  Client Profile & Tax Identifiers (Demo Data)
+                  Client Profile &amp; Tax Identifiers
                 </h2>
                 <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-xs">
                   <div>
@@ -378,15 +395,15 @@ export const ClientsPage: React.FC = () => {
                     <dd className="font-mono text-slate-100 mt-0.5">{selectedClient.onboardingDate}</dd>
                   </div>
                   <div>
-                    <dt className="text-slate-400">Demo PAN</dt>
+                    <dt className="text-slate-400">PAN</dt>
                     <dd className="font-mono text-slate-100 mt-0.5">{selectedClient.pan}</dd>
                   </div>
                   <div>
-                    <dt className="text-slate-400">Demo GSTIN</dt>
+                    <dt className="text-slate-400">GSTIN</dt>
                     <dd className="font-mono text-slate-100 mt-0.5">{selectedClient.gstin || 'Not Applicable'}</dd>
                   </div>
                   <div>
-                    <dt className="text-slate-400">Demo TAN</dt>
+                    <dt className="text-slate-400">TAN</dt>
                     <dd className="font-mono text-slate-100 mt-0.5">{selectedClient.tan || 'Not Applicable'}</dd>
                   </div>
                   <div>
@@ -495,24 +512,11 @@ export const ClientsPage: React.FC = () => {
               <h2 className="text-sm font-semibold text-slate-100">Client Document Repository</h2>
               <button
                 type="button"
-                onClick={() => {
-                  addDocument({
-                    name: `${selectedClient.name.replace(/\s+/g, '_')}_QuickUpload_${selectedFY.replace(/\s+/g, '')}.pdf`,
-                    fileType: 'PDF',
-                    fileSize: '820 KB',
-                    clientId: selectedClient.id,
-                    category: 'Bank Statements',
-                    financialYear: selectedFY,
-                    uploadedBy: currentUser.name,
-                    uploadedByRole: 'Staff',
-                    status: 'Pending Review',
-                    previewSummary: 'Sample document logged from Client Profile.',
-                  });
-                }}
+                onClick={() => setActiveSection('documents')}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-teal-600 hover:bg-teal-500 rounded-lg"
               >
                 <FileUp className="w-3.5 h-3.5" />
-                Log Sample Upload
+                Upload in Document Vault
               </button>
             </div>
             <div className="overflow-x-auto">
@@ -790,8 +794,22 @@ export const ClientsPage: React.FC = () => {
             }
           }}
           title="Archive Client Record"
-          message={`Archive ${archiveTarget?.name}? Historical documents and filings will remain preserved in local workspace storage.`}
+          message={`Archive ${archiveTarget?.name}? Historical documents and filings will remain preserved in your cloud Firestore workspace.`}
           confirmLabel="Archive Client"
+          destructive
+        />
+
+        <ConfirmDialog
+          open={!!deleteTarget}
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={() => {
+            if (deleteTarget) {
+              void deleteClient(deleteTarget.id);
+            }
+          }}
+          title="Delete Client Permanently"
+          message={`Permanently delete ${deleteTarget?.name} and all linked documents, compliance tasks, P&L records, and logs from Firestore? This cannot be undone.`}
+          confirmLabel="Delete Permanently"
           destructive
         />
       </div>
@@ -993,7 +1011,7 @@ export const ClientsPage: React.FC = () => {
                   <th className="py-3 px-4">ID</th>
                   <th className="py-3 px-4">Client Name</th>
                   <th className="py-3 px-4">Type</th>
-                  <th className="py-3 px-4">Demo PAN / GSTIN</th>
+                  <th className="py-3 px-4">PAN / GSTIN</th>
                   <th className="py-3 px-4">Assigned Staff</th>
                   <th className="py-3 px-4 text-right">Risk Score</th>
                   <th className="py-3 px-4">Status</th>
@@ -1063,11 +1081,18 @@ export const ClientsPage: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => setArchiveTarget(client)}
-                            className="text-rose-400 hover:underline font-medium"
+                            className="text-amber-400 hover:underline font-medium"
                           >
                             Archive
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(client)}
+                          className="text-rose-400 hover:underline font-medium"
+                        >
+                          Delete
+                        </button>
                       </td>
                     </tr>
                   );
@@ -1192,11 +1217,11 @@ export const ClientsPage: React.FC = () => {
 
           <div className="pt-3 border-t border-[#172540]">
             <h3 className="text-xs font-semibold text-slate-200 uppercase tracking-wider mb-3">
-              Tax Information (Demo)
+              Tax Information
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Demo PAN *</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">PAN *</label>
                 <input
                   required
                   value={fPan}
@@ -1206,7 +1231,7 @@ export const ClientsPage: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Demo GSTIN</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">GSTIN</label>
                 <input
                   value={fGstin}
                   onChange={(e) => setFGstin(e.target.value)}
@@ -1215,7 +1240,7 @@ export const ClientsPage: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Demo TAN</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">TAN</label>
                 <input
                   value={fTan}
                   onChange={(e) => setFTan(e.target.value)}
@@ -1341,6 +1366,20 @@ export const ClientsPage: React.FC = () => {
         title="Archive Client"
         message={`Move ${archiveTarget?.name} to Archived status? All linked documents and compliance records remain intact.`}
         confirmLabel="Archive"
+        destructive
+      />
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => {
+          if (deleteTarget) {
+            void deleteClient(deleteTarget.id);
+          }
+        }}
+        title="Delete Client Permanently"
+        message={`Permanently delete ${deleteTarget?.name} and all linked documents, compliance tasks, P&L records, and logs from Firestore? This cannot be undone.`}
+        confirmLabel="Delete Permanently"
         destructive
       />
     </div>

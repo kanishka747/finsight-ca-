@@ -381,16 +381,60 @@ export interface ClientRiskScoreResult {
   factors: ClientRiskFactor[];
 }
 
+export interface InvoiceLineItem {
+  description: string;
+  hsnSac?: string;
+  quantity?: number;
+  unit?: string;
+  rate?: number;
+  taxableAmount: number;
+  gstRate?: number;
+  cgst?: number;
+  sgst?: number;
+  igst?: number;
+  totalAmount: number;
+}
+
+export interface BankStatementTransaction {
+  id?: string;
+  date: string;
+  narration: string;
+  chqRef?: string;
+  withdrawal?: number;
+  deposit?: number;
+  balance: number;
+  suggestedLedger: string;
+}
+
+export interface CaVerificationStamp {
+  caName: string;
+  membershipNo: string;
+  udin: string;
+  certifiedDate: string;
+  firmName: string;
+}
+
 export interface ExtractedDocumentPayload {
   documentTitle: string;
   detectedCategory: DocumentCategory;
   partyName: string;
   counterpartyName?: string;
+  inferredEntityType?: ClientType;
   pan?: string;
   gstin?: string;
+  email?: string;
+  phone?: string;
+  address?: string;
+  city?: string;
+  state?: string;
+  pinCode?: string;
   invoiceOrRefNo: string;
   documentDate: string;
   period?: string;
+  placeOfSupply?: string;
+  reverseCharge?: boolean;
+  supplierStateCode?: string;
+  buyerStateCode?: string;
   taxableValue: number | null;
   cgst?: number | null;
   sgst?: number | null;
@@ -400,5 +444,22 @@ export interface ExtractedDocumentPayload {
   verbatimLineItems: string[];
   anomaliesDetected: string[];
   executiveBriefing: string;
+  lineItems?: InvoiceLineItem[];
+  bankTransactions?: BankStatementTransaction[];
+  gstr2bMatchStatus?: 'Matched 100%' | 'Value Mismatch' | 'Missing in GSTR-2B';
+  blockedItc?: boolean;
+  caStamp?: CaVerificationStamp;
 }
 
+export type CopilotActionType =
+  | 'create_client'
+  | 'log_document'
+  | 'create_compliance_task'
+  | 'create_staff_task'
+  | 'draft_reminder';
+
+export interface CopilotProposedAction {
+  id: string;
+  name: CopilotActionType;
+  args: Record<string, unknown>;
+}
