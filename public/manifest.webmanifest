@@ -1,0 +1,10 @@
+{
+  "name": "FinSight — CA Practice & Compliance",
+  "short_name": "FinSight",
+  "description": "Smart CA Practice, OCR & Compliance Management for A Y & COMPANY",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#050A14",
+  "theme_color": "#050A14",
+  "orientation": "portrait-primary"
+}

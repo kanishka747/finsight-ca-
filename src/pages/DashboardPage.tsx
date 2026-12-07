@@ -110,12 +110,14 @@ export const DashboardPage: React.FC = () => {
     [fyCompliance]
   );
 
+  const todayISO = useMemo(() => new Date().toISOString().slice(0, 10), []);
+
   const overdueStaffTasks = useMemo(
     () =>
       staffTasks.filter(
-        (t) => t.status !== 'Completed' && t.dueDate < '2026-11-18'
+        (t) => t.status !== 'Completed' && t.dueDate < todayISO
       ),
-    [staffTasks]
+    [staffTasks, todayISO]
   );
 
   const completedStaffTasks = useMemo(
@@ -151,31 +153,39 @@ export const DashboardPage: React.FC = () => {
   const individualCount = activeClients.filter((c) => c.type === 'Individual').length;
   const businessCount = activeClients.length - individualCount;
 
-  const monthlyTaskChartData = [
-    { label: 'Jun', primary: 9, secondary: 14 },
-    { label: 'Jul', primary: 11, secondary: 18 },
-    { label: 'Aug', primary: 10, secondary: 16 },
-    { label: 'Sep', primary: 14, secondary: 21 },
-    { label: 'Oct', primary: 13, secondary: 22 },
-    {
-      label: 'Nov',
-      primary: completedStaffTasks.length + completedCompliance.length,
-      secondary: documents.filter((d) => d.uploadDate.startsWith('2026-11')).length,
-    },
-  ];
+  const rollingMonths = useMemo(() => {
+    const now = new Date();
+    const list: { label: string; ym: string }[] = [];
+    for (let offset = 5; offset >= 0; offset--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - offset, 1);
+      const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const label = d.toLocaleDateString('en-US', { month: 'short' });
+      list.push({ label, ym });
+    }
+    return list;
+  }, []);
 
-  const filingVelocityTrend = [
-    { label: 'Jun', primary: 12, secondary: 10 },
-    { label: 'Jul', primary: 19, secondary: 16 },
-    { label: 'Aug', primary: 15, secondary: 14 },
-    { label: 'Sep', primary: 24, secondary: 21 },
-    { label: 'Oct', primary: 22, secondary: 20 },
-    {
-      label: 'Nov',
-      primary: fyCompliance.length,
-      secondary: completedCompliance.length + 14,
-    },
-  ];
+  const monthlyTaskChartData = useMemo(
+    () =>
+      rollingMonths.map((m) => ({
+        label: m.label,
+        primary:
+          staffTasks.filter((t) => t.status === 'Completed' && (t.dueDate || '').startsWith(m.ym)).length +
+          fyCompliance.filter((c) => c.status === 'Completed' && (c.dueDate || '').startsWith(m.ym)).length,
+        secondary: documents.filter((d) => (d.uploadDate || '').startsWith(m.ym)).length,
+      })),
+    [rollingMonths, staffTasks, fyCompliance, documents]
+  );
+
+  const filingVelocityTrend = useMemo(
+    () =>
+      rollingMonths.map((m) => ({
+        label: m.label,
+        primary: fyCompliance.filter((c) => (c.dueDate || '').startsWith(m.ym)).length,
+        secondary: fyCompliance.filter((c) => c.status === 'Completed' && (c.dueDate || '').startsWith(m.ym)).length,
+      })),
+    [rollingMonths, fyCompliance]
+  );
 
   const staffWorkload = useMemo(() => {
     return employees.map((emp) => {

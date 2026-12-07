@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   UploadCloud,
   Search,
@@ -11,6 +11,9 @@ import {
   Info,
   MessageSquare,
   Bot,
+  Trash2,
+  Loader2,
+  ScanLine,
 } from 'lucide-react';
 import { formatINR, usePractice } from '../context/PracticeContext';
 import {
@@ -19,6 +22,7 @@ import {
   FinancialYear,
 } from '../types';
 import { Modal } from '../components/ui/Modal';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { StatusLabel } from '../components/ui/StatusText';
 
 const ALLOWED_EXTENSIONS = ['pdf', 'xlsx', 'xls', 'csv', 'jpg', 'jpeg', 'png'];
@@ -34,6 +38,7 @@ export const DocumentsPage: React.FC = () => {
     addDocument,
     updateDocumentStatus,
     addDocumentComment,
+    deleteDocument,
     openClientProfile,
     openCopilotWithPrompt,
     addToast,
@@ -41,11 +46,19 @@ export const DocumentsPage: React.FC = () => {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const [uploadClient, setUploadClient] = useState(clients[0]?.id || 'cli-1');
+  const [uploadClient, setUploadClient] = useState(clients[0]?.id || '');
   const [uploadFy, setUploadFy] = useState<FinancialYear>(selectedFY);
   const [uploadCategory, setUploadCategory] = useState<DocumentCategory>('Bank Statements');
+  const [autoOcrOnUpload, setAutoOcrOnUpload] = useState(true);
+  const [extractingUploads, setExtractingUploads] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [uploadError, setUploadError] = useState('');
+
+  useEffect(() => {
+    if (!uploadClient || !clients.some((c) => c.id === uploadClient)) {
+      setUploadClient(clients[0]?.id || '');
+    }
+  }, [clients, uploadClient]);
 
   const [search, setSearch] = useState('');
   const [filterClient, setFilterClient] = useState('All');
@@ -57,74 +70,138 @@ export const DocumentsPage: React.FC = () => {
   const [activeDocId, setActiveDocId] = useState<string | null>(null);
   const [reviewNote, setReviewNote] = useState('');
   const [commentText, setCommentText] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<DocumentRecord | null>(null);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
 
   const activeDoc = useMemo(
     () => documents.find((d) => d.id === activeDocId) || null,
     [documents, activeDocId]
   );
 
-  const validateAndAddFiles = (files: FileList | null) => {
+  const validateAndAddFiles = async (files: FileList | null) => {
     setUploadError('');
     if (!files || files.length === 0) return;
+    if (!uploadClient || !clients.some((c) => c.id === uploadClient)) {
+      setUploadError('Please onboard at least one client before uploading documents.');
+      return;
+    }
 
-    Array.from(files).forEach((file) => {
-      const ext = file.name.split('.').pop()?.toLowerCase() || '';
-      if (!ALLOWED_EXTENSIONS.includes(ext)) {
-        setUploadError(
-          `Unsupported file type ".${ext}". Allowed: PDF, XLSX, CSV, JPG, PNG.`
-        );
-        return;
+    const fileArr = Array.from(files);
+    if (autoOcrOnUpload) setExtractingUploads(true);
+
+    try {
+      for (const file of fileArr) {
+        const ext = file.name.split('.').pop()?.toLowerCase() || '';
+        if (!ALLOWED_EXTENSIONS.includes(ext)) {
+          setUploadError(
+            `Unsupported file type ".${ext}". Allowed: PDF, XLSX, CSV, JPG, PNG.`
+          );
+          continue;
+        }
+        if (file.size > MAX_SIZE_BYTES) {
+          setUploadError(`"${file.name}" exceeds the 15 MB limit.`);
+          continue;
+        }
+
+        const fileType =
+          ext === 'xlsx' || ext === 'xls'
+            ? 'XLSX'
+            : ext === 'csv'
+            ? 'CSV'
+            : ext === 'jpg' || ext === 'jpeg'
+            ? 'JPG'
+            : ext === 'png'
+            ? 'PNG'
+            : 'PDF';
+
+        const sizeKB = Math.max(12, Math.round(file.size / 1024));
+        const sizeStr = sizeKB >= 1024 ? `${(sizeKB / 1024).toFixed(1)} MB` : `${sizeKB} KB`;
+
+        let detectedCat: DocumentCategory = uploadCategory;
+        let previewSummary = `Document record (${file.name}, ${sizeStr}) saved to FinSight Cloud Firestore.`;
+        let extractedMetrics: DocumentRecord['extractedMetrics'] | undefined;
+
+        const canOcr =
+          autoOcrOnUpload && ['pdf', 'png', 'jpg', 'jpeg', 'csv'].includes(ext);
+
+        if (canOcr) {
+          try {
+            const payload: {
+              name: string;
+              mimeType: string;
+              base64Data?: string;
+              textContent?: string;
+            } = {
+              name: file.name,
+              mimeType:
+                file.type ||
+                (ext === 'csv'
+                  ? 'text/csv'
+                  : ext === 'png'
+                  ? 'image/png'
+                  : ext === 'jpg' || ext === 'jpeg'
+                  ? 'image/jpeg'
+                  : 'application/pdf'),
+            };
+            if (ext === 'csv') {
+              payload.textContent = await file.text();
+            } else {
+              payload.base64Data = await new Promise<string>((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => {
+                  const res = String(reader.result || '');
+                  resolve(res.includes(',') ? res.split(',')[1] : res);
+                };
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+              });
+            }
+
+            const res = await fetch('/api/copilot/extract-document', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            });
+            if (res.ok) {
+              const json = await res.json();
+              const ex = json.extracted;
+              if (ex) {
+                if (ex.detectedCategory) detectedCat = ex.detectedCategory;
+                if (ex.executiveBriefing) previewSummary = ex.executiveBriefing;
+                const gstTotal =
+                  typeof ex.gstAmount === 'number'
+                    ? ex.gstAmount
+                    : (ex.cgst || 0) + (ex.sgst || 0) + (ex.igst || 0);
+                extractedMetrics = {
+                  ...(typeof ex.taxableValue === 'number' ? { taxableValue: ex.taxableValue } : {}),
+                  ...(gstTotal > 0 ? { gstAmount: gstTotal } : {}),
+                  ...(typeof ex.totalAmount === 'number' ? { totalAmount: ex.totalAmount } : {}),
+                  ...(ex.period ? { period: String(ex.period) } : {}),
+                };
+              }
+            }
+          } catch {
+            // Save base metadata cleanly if OCR request fails
+          }
+        }
+
+        addDocument({
+          name: file.name,
+          fileType,
+          fileSize: sizeStr,
+          clientId: uploadClient,
+          category: detectedCat,
+          financialYear: uploadFy,
+          uploadedBy: currentUser.name,
+          uploadedByRole: 'Staff',
+          status: 'Pending Review',
+          previewSummary,
+          extractedMetrics,
+        });
       }
-      if (file.size > MAX_SIZE_BYTES) {
-        setUploadError(`"${file.name}" exceeds the 15 MB limit.`);
-        return;
-      }
-
-      const fileType =
-        ext === 'xlsx' || ext === 'xls'
-          ? 'XLSX'
-          : ext === 'csv'
-          ? 'CSV'
-          : ext === 'jpg' || ext === 'jpeg'
-          ? 'JPG'
-          : ext === 'png'
-          ? 'PNG'
-          : 'PDF';
-
-      const sizeKB = Math.max(12, Math.round(file.size / 1024));
-      const sizeStr = sizeKB >= 1024 ? `${(sizeKB / 1024).toFixed(1)} MB` : `${sizeKB} KB`;
-
-      addDocument({
-        name: file.name,
-        fileType,
-        fileSize: sizeStr,
-        clientId: uploadClient,
-        category: uploadCategory,
-        financialYear: uploadFy,
-        uploadedBy: currentUser.name,
-        uploadedByRole: 'Staff',
-        status: 'Pending Review',
-        previewSummary: `Frontend demo file entry (${file.name}, ${sizeStr}) recorded locally in browser storage.`,
-      });
-    });
-  };
-
-  const handleSampleUpload = () => {
-    const client = clients.find((c) => c.id === uploadClient);
-    const shortName = (client?.name || 'Client').replace(/[^A-Za-z0-9]/g, '_').slice(0, 18);
-    const catSlug = uploadCategory.replace(/[^A-Za-z0-9]/g, '_');
-    addDocument({
-      name: `${shortName}_${catSlug}_${uploadFy.replace(/\s+/g, '')}.pdf`,
-      fileType: 'PDF',
-      fileSize: '940 KB',
-      clientId: uploadClient,
-      category: uploadCategory,
-      financialYear: uploadFy,
-      uploadedBy: currentUser.name,
-      uploadedByRole: 'Staff',
-      status: 'Pending Review',
-      previewSummary: `Generated demo placeholder for ${client?.name} (${uploadCategory}, ${uploadFy}).`,
-    });
+    } finally {
+      setExtractingUploads(false);
+    }
   };
 
   const filteredDocs = useMemo(() => {
@@ -193,11 +270,11 @@ export const DocumentsPage: React.FC = () => {
     addToast('Metadata CSV exported', `${rows.length} selected document records`);
   };
 
-  const handleDownloadDemoSummary = (doc: DocumentRecord) => {
+  const handleDownloadSummary = (doc: DocumentRecord) => {
     const client = clients.find((c) => c.id === doc.clientId);
     const content = [
       `FinSight — A Y & COMPANY (Chartered Accountants, Jaipur)`,
-      `Frontend Demo Document Record Summary`,
+      `Document Record Summary`,
       `--------------------------------------------------`,
       `Document Name : ${doc.name}`,
       `Client        : ${client?.name || doc.clientId} (${client?.clientCode || ''})`,
@@ -216,7 +293,7 @@ export const DocumentsPage: React.FC = () => {
     a.download = `${doc.name.replace(/\.[^.]+$/, '')}_metadata.txt`;
     a.click();
     URL.revokeObjectURL(url);
-    addToast('Metadata summary downloaded', `${doc.name} (demo preview file)`);
+    addToast('Metadata summary downloaded', doc.name);
   };
 
   return (
@@ -240,13 +317,6 @@ export const DocumentsPage: React.FC = () => {
           >
             <Bot className="w-3.5 h-3.5 text-teal-400" />
             Ask Copilot
-          </button>
-          <button
-            type="button"
-            onClick={handleSampleUpload}
-            className="px-3.5 py-2 text-xs font-medium text-slate-300 bg-[#081020] border border-[#223559] rounded-lg hover:bg-[#101C33] hover:text-white whitespace-nowrap transition-colors"
-          >
-            Add Sample Entry
           </button>
           <button
             type="button"
@@ -302,6 +372,25 @@ export const DocumentsPage: React.FC = () => {
           </div>
         </div>
 
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+          <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={autoOcrOnUpload}
+              onChange={(e) => setAutoOcrOnUpload(e.target.checked)}
+              className="rounded border-[#223559] bg-[#081020] text-teal-500 focus:ring-teal-500"
+            />
+            <ScanLine className="w-3.5 h-3.5 text-teal-400" />
+            <span>Auto-extract Invoice/GST metrics &amp; category via real-time OCR on upload</span>
+          </label>
+          {extractingUploads && (
+            <span className="inline-flex items-center gap-1.5 text-teal-300 font-mono text-[11px]">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              Running OCR extraction...
+            </span>
+          )}
+        </div>
+
         <div
           onDragOver={(e) => {
             e.preventDefault();
@@ -311,7 +400,7 @@ export const DocumentsPage: React.FC = () => {
           onDrop={(e) => {
             e.preventDefault();
             setDragActive(false);
-            validateAndAddFiles(e.dataTransfer.files);
+            void validateAndAddFiles(e.dataTransfer.files);
           }}
           onClick={() => fileInputRef.current?.click()}
           className={`border-2 border-dashed rounded-xl p-5 text-center cursor-pointer transition-colors ${
@@ -327,7 +416,7 @@ export const DocumentsPage: React.FC = () => {
             accept=".pdf,.xlsx,.xls,.csv,.jpg,.jpeg,.png"
             className="hidden"
             onChange={(e) => {
-              validateAndAddFiles(e.target.files);
+              void validateAndAddFiles(e.target.files);
               e.target.value = '';
             }}
           />
@@ -336,7 +425,7 @@ export const DocumentsPage: React.FC = () => {
             Drag and drop PDF, Excel, CSV, or image files here, or click to browse
           </p>
           <p className="text-[11px] text-slate-400 mt-0.5">
-            Validates type (.pdf, .xlsx, .csv, .jpg, .png) &amp; size (max 15 MB). Prototype records metadata locally in browser storage.
+            Validates type (.pdf, .xlsx, .csv, .jpg, .png) &amp; size (max 15 MB) and logs records to the cloud Document Vault.
           </p>
         </div>
 
@@ -446,6 +535,14 @@ export const DocumentsPage: React.FC = () => {
             </button>
             <button
               type="button"
+              onClick={() => setBulkDeleteOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-rose-600 hover:bg-rose-500 text-white rounded-lg transition-colors"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Delete Selected
+            </button>
+            <button
+              type="button"
               onClick={() => setSelectedIds([])}
               className="px-2.5 py-1.5 text-xs text-slate-400 hover:text-white"
             >
@@ -542,11 +639,19 @@ export const DocumentsPage: React.FC = () => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleDownloadDemoSummary(doc)}
+                        onClick={() => handleDownloadSummary(doc)}
                         className="inline-flex items-center gap-1 text-slate-400 hover:text-slate-100 font-medium"
                         title="Download Metadata Summary"
                       >
                         <Download className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(doc)}
+                        className="inline-flex items-center gap-1 text-slate-400 hover:text-rose-400 font-medium"
+                        title="Delete Document"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </td>
                   </tr>
@@ -586,7 +691,7 @@ export const DocumentsPage: React.FC = () => {
               <div className="border border-[#1E2E4E] rounded-xl bg-[#081020] p-5 space-y-4">
                 <div className="flex items-center justify-between border-b border-[#192845] pb-3">
                   <span className="text-xs font-semibold text-slate-200">
-                    Document Preview (Demo Representation)
+                    Document Metadata Preview
                   </span>
                   <span className="text-[11px] font-mono text-slate-400">
                     {activeDoc.fileType} · {activeDoc.fileSize}
@@ -643,11 +748,11 @@ export const DocumentsPage: React.FC = () => {
                 <div className="flex items-center justify-between pt-1">
                   <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-400">
                     <Info className="w-3.5 h-3.5 text-teal-400" />
-                    Demo preview placeholder (no remote file server connected).
+                    Document metadata synced with cloud workspace.
                   </span>
                   <button
                     type="button"
-                    onClick={() => handleDownloadDemoSummary(activeDoc)}
+                    onClick={() => handleDownloadSummary(activeDoc)}
                     className="inline-flex items-center gap-1.5 text-xs font-medium text-teal-400 hover:underline"
                   >
                     <Download className="w-3.5 h-3.5" />
@@ -796,11 +901,52 @@ export const DocumentsPage: React.FC = () => {
                     Post
                   </button>
                 </form>
+                <div className="pt-2 border-t border-[#192845] flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(activeDoc)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/35 rounded-lg transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Delete Document
+                  </button>
+                </div>
               </div>
             </div>
           </div>
         )}
       </Modal>
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => {
+          if (!deleteTarget) return;
+          const targetId = deleteTarget.id;
+          void deleteDocument(targetId);
+          if (activeDocId === targetId) setActiveDocId(null);
+          setSelectedIds((prev) => prev.filter((id) => id !== targetId));
+        }}
+        title="Delete Document"
+        message={`Permanently delete "${deleteTarget?.name}" from your Firestore Document Vault?`}
+        confirmLabel="Delete Document"
+        destructive
+      />
+
+      <ConfirmDialog
+        open={bulkDeleteOpen}
+        onClose={() => setBulkDeleteOpen(false)}
+        onConfirm={() => {
+          const ids = [...selectedIds];
+          void Promise.all(ids.map((id) => deleteDocument(id)));
+          setSelectedIds([]);
+          if (activeDocId && ids.includes(activeDocId)) setActiveDocId(null);
+        }}
+        title="Delete Selected Documents"
+        message={`Permanently delete ${selectedIds.length} selected document(s) from Firestore?`}
+        confirmLabel={`Delete ${selectedIds.length} Document(s)`}
+        destructive
+      />
     </div>
   );
 };

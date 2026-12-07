@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bell,
   Check,
@@ -8,6 +8,8 @@ import {
   Info,
   Plus,
   Sparkles,
+  Copy,
+  Mail,
 } from 'lucide-react';
 import {
   computeMissingDocsForClient,
@@ -43,7 +45,7 @@ export const RemindersPage: React.FC = () => {
   const [notifFilter, setNotifFilter] = useState<'all' | 'unread'>('all');
 
   const [newRemOpen, setNewRemOpen] = useState(false);
-  const [rClient, setRClient] = useState(clients[0]?.id || 'cli-1');
+  const [rClient, setRClient] = useState(clients[0]?.id || '');
   const [rType, setRType] = useState<'Document Follow-up' | 'Compliance Deadline' | 'Client Check-in'>(
     'Document Follow-up'
   );
@@ -51,15 +53,23 @@ export const RemindersPage: React.FC = () => {
     'Email (Simulated)'
   );
   const [rTitle, setRTitle] = useState('');
-  const [rTime, setRTime] = useState('2026-11-19 10:30');
+  const [rTime, setRTime] = useState(() => `${new Date().toISOString().slice(0, 10)} 10:30`);
   const [rMessage, setRMessage] = useState('');
 
   const [reqOpen, setReqOpen] = useState(false);
-  const [reqClient, setReqClient] = useState(clients[0]?.id || 'cli-1');
+  const [reqClient, setReqClient] = useState(clients[0]?.id || '');
   const [reqCat, setReqCat] = useState<DocumentCategory>('Bank Statements');
   const [reqTitle, setReqTitle] = useState('');
-  const [reqDue, setReqDue] = useState('2026-11-24');
+  const [reqDue, setReqDue] = useState(() =>
+    new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10)
+  );
   const [reqMsg, setReqMsg] = useState('');
+
+  useEffect(() => {
+    const def = clients[0]?.id || '';
+    if (!rClient || !clients.some((c) => c.id === rClient)) setRClient(def);
+    if (!reqClient || !clients.some((c) => c.id === reqClient)) setReqClient(def);
+  }, [clients, rClient, reqClient]);
 
   const visibleNotifications = notifications.filter((n) =>
     notifFilter === 'unread' ? !n.read : true
@@ -67,6 +77,10 @@ export const RemindersPage: React.FC = () => {
 
   const handleScheduleReminder = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!rClient) {
+      addToast('Client required', 'Please onboard a client first before scheduling reminders.', 'warning');
+      return;
+    }
     if (!rTitle.trim()) return;
     addReminder({
       title: rTitle.trim(),
@@ -85,6 +99,10 @@ export const RemindersPage: React.FC = () => {
 
   const handleSendFollowUp = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!reqClient) {
+      addToast('Client required', 'Please onboard a client first before sending document requests.', 'warning');
+      return;
+    }
     if (!reqTitle.trim()) return;
     createDocumentRequest({
       clientId: reqClient,
@@ -122,7 +140,7 @@ export const RemindersPage: React.FC = () => {
           clientId: client.id,
           reminderType: 'Document Follow-up',
           channel: 'WhatsApp (Simulated)',
-          scheduledFor: '2026-11-20 10:00',
+          scheduledFor: `${new Date().toISOString().slice(0, 10)} 10:00`,
           status: 'Scheduled',
           message: `Dear ${client.name}, please upload pending ${missingItems.join(
             ', '
@@ -187,11 +205,11 @@ export const RemindersPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Simulation Notice */}
+      {/* Dispatch Info Notice */}
       <div className="bg-[#0B1426] border border-[#1E2E4E] rounded-xl px-4 py-3 flex items-center gap-2.5 text-xs text-slate-300">
         <Info className="w-4 h-4 text-teal-400 shrink-0" />
         <span>
-          Frontend Prototype Notice: Scheduled reminders and follow-ups are simulated locally in the browser. Automated Email, SMS, or WhatsApp dispatch requires connecting an external messaging service.
+          Follow-up logs and portal alerts are synced to your workspace. External SMS/SMTP gateway webhooks can be connected in Settings for automated outbound dispatch.
         </span>
       </div>
 
@@ -333,18 +351,63 @@ export const RemindersPage: React.FC = () => {
                         <StatusLabel status={r.status} />
                       </td>
                       <td className="py-3 px-4 text-right">
-                        {r.status !== 'Sent (Simulated)' ? (
+                        <div className="inline-flex items-center justify-end gap-2.5 flex-wrap">
+                          <a
+                            href={`https://wa.me/${(client?.phone || '').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
+                              r.message
+                            )}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() => {
+                              if (r.status !== 'Sent (Simulated)') {
+                                triggerSimulatedReminder(r.id);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 text-emerald-400 font-medium hover:underline"
+                            title={client?.phone ? `Send via WhatsApp to ${client.phone}` : 'Open WhatsApp Web with pre-filled message'}
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                            WhatsApp
+                          </a>
+                          <a
+                            href={`mailto:${encodeURIComponent(client?.email || '')}?subject=${encodeURIComponent(
+                              r.title
+                            )}&body=${encodeURIComponent(r.message)}`}
+                            onClick={() => {
+                              if (r.status !== 'Sent (Simulated)') {
+                                triggerSimulatedReminder(r.id);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 text-sky-400 font-medium hover:underline"
+                            title={client?.email ? `Send Email to ${client.email}` : 'Open Email client with pre-filled message'}
+                          >
+                            <Mail className="w-3.5 h-3.5" />
+                            Email
+                          </a>
                           <button
                             type="button"
-                            onClick={() => triggerSimulatedReminder(r.id)}
-                            className="inline-flex items-center gap-1 text-teal-400 font-medium hover:underline"
+                            onClick={() => {
+                              void navigator.clipboard.writeText(r.message);
+                              addToast('Copied', 'Reminder message copied to clipboard.');
+                            }}
+                            className="inline-flex items-center gap-1 text-slate-300 hover:text-white"
+                            title="Copy reminder text"
                           >
-                            <CalendarClock className="w-3.5 h-3.5" />
-                            Send Now (Demo)
+                            <Copy className="w-3.5 h-3.5" />
                           </button>
-                        ) : (
-                          <span className="text-slate-500">Logged</span>
-                        )}
+                          {r.status !== 'Sent (Simulated)' ? (
+                            <button
+                              type="button"
+                              onClick={() => triggerSimulatedReminder(r.id)}
+                              className="inline-flex items-center gap-1 text-teal-400 font-medium hover:underline"
+                            >
+                              <CalendarClock className="w-3.5 h-3.5" />
+                              Mark Sent
+                            </button>
+                          ) : (
+                            <span className="text-slate-500">Logged</span>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -410,7 +473,7 @@ export const RemindersPage: React.FC = () => {
       <Modal
         open={newRemOpen}
         onClose={() => setNewRemOpen(false)}
-        title="Schedule Client Reminder (Simulated)"
+        title="Schedule Client Reminder"
       >
         <form onSubmit={handleScheduleReminder} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -451,15 +514,15 @@ export const RemindersPage: React.FC = () => {
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">Channel (Demo)</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1">Channel</label>
               <select
                 value={rChannel}
                 onChange={(e) => setRChannel(e.target.value as typeof rChannel)}
                 className="w-full px-3 py-2 text-xs border border-[#223559] rounded-lg bg-[#081020] text-slate-100"
               >
-                <option>Email (Simulated)</option>
-                <option>WhatsApp (Simulated)</option>
-                <option>Portal Alert</option>
+                <option value="Email (Simulated)">Email Notification</option>
+                <option value="WhatsApp (Simulated)">WhatsApp Dispatch</option>
+                <option value="Portal Alert">Portal Alert</option>
               </select>
             </div>
             <div>
