@@ -1523,7 +1523,7 @@ export const AiScannerPage: React.FC = () => {
                       />
                       {showHotspots && (
                         <div className="absolute inset-0 pointer-events-none">
-                          <div className="absolute top-4 left-4 border border-teal-400 bg-teal-500/20 text-teal-200 px-1.5 py-0.5 rounded text-[10px] font-mono">
+                          <div className="absolute bottom-3 right-3 border border-teal-400/80 bg-[#050A14]/85 text-teal-200 px-2 py-0.5 rounded text-[10px] font-mono shadow-sm">
                             OCR Active Zone
                           </div>
                         </div>
@@ -1906,12 +1906,12 @@ export const AiScannerPage: React.FC = () => {
                           : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
                           }`}
                       >
-                        <div className="flex items-center justify-between font-semibold">
-                          <span className="flex items-center gap-1.5">
-                            <ShieldCheck className="w-4 h-4" />
-                            GSTIN Checksum (Luhn Modulo 36)
+                        <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+                          <span className="flex items-center gap-1.5 min-w-0">
+                            <ShieldCheck className="w-4 h-4 shrink-0" />
+                            <span className="truncate">GSTIN Checksum (Luhn Modulo 36)</span>
                           </span>
-                          <span className="font-mono text-[11px]">
+                          <span className="font-mono text-[11px] shrink-0">
                             {gstValidation.checksumValid ? 'Verified ✓' : 'Checksum Warning'}
                           </span>
                         </div>
@@ -1927,13 +1927,13 @@ export const AiScannerPage: React.FC = () => {
                           : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
                           }`}
                       >
-                        <div className="flex items-center justify-between font-semibold">
-                          <span className="flex items-center gap-1.5">
-                            <Calculator className="w-4 h-4" />
-                            GST Arithmetic Check
+                        <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+                          <span className="flex items-center gap-1.5 min-w-0">
+                            <Calculator className="w-4 h-4 shrink-0" />
+                            <span className="truncate">GST Arithmetic Check</span>
                           </span>
-                          <span className="font-mono text-[11px]">
-                            {taxRecon.isBalanced ? 'Reconciled (Diff: ₹0.00)' : `Variance: ₹${taxRecon.variance.toFixed(2)}`}
+                          <span className="font-mono text-[11px] shrink-0">
+                            {taxRecon.isBalanced ? 'Reconciled (Diff: ₹0.00)' : `Variance: ₹${taxRecon.variance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`}
                           </span>
                         </div>
                         <div className="text-[11px] text-slate-300">

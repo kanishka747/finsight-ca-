@@ -13,7 +13,7 @@ export interface ParsedOcrDocument {
     | 'TDS Certificates'
     | 'Other Financial Documents';
   partyName: string;
-  counterpartyName: string;
+  counterpartyName: string | null;
   gstin: string;
   pan: string;
   invoiceOrRefNo: string;
@@ -147,8 +147,32 @@ export function parseRealOcrText(
     invoiceNo = fallbackInv ? fallbackInv[1] : `INV-${Date.now().toString().slice(-4)}`;
   }
 
-  // 5. Date Extractor
-  let documentDate = new Date().toISOString().slice(0, 10);
+  // 5. Date Extractor (normalize dd-MMM-yyyy, dd/mm/yyyy, dd-mm-yyyy -> yyyy-mm-dd)
+  const normalizeToIsoDate = (raw: string): string => {
+    const s = raw.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    const months: Record<string, string> = {
+      jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06',
+      jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12',
+    };
+    const mmm = s.match(/^(\d{1,2})[-\/\s]([A-Za-z]{3})[-\/\s](\d{2,4})$/);
+    if (mmm) {
+      const dd = mmm[1].padStart(2, '0');
+      const mm = months[mmm[2].toLowerCase()];
+      const yyyy = mmm[3].length === 2 ? `20${mmm[3]}` : mmm[3];
+      if (mm) return `${yyyy}-${mm}-${dd}`;
+    }
+    const dmy = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})$/);
+    if (dmy) {
+      const dd = dmy[1].padStart(2, '0');
+      const mm = dmy[2].padStart(2, '0');
+      const yyyy = dmy[3].length === 2 ? `20${dmy[3]}` : dmy[3];
+      return `${yyyy}-${mm}-${dd}`;
+    }
+    return '';
+  };
+
+  let documentDate = '';
   const dateMatch =
     cleanText.match(
       /(?:Invoice\s*Date|Date)[:\s]*([0-9]{1,2}[-\/.](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|[0-9]{1,2})[-\/.][0-9]{2,4})/i
@@ -156,30 +180,60 @@ export function parseRealOcrText(
     cleanText.match(/\b([0-9]{1,2}-(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-[0-9]{4})\b/i) ||
     cleanText.match(/\b(\d{4}-\d{2}-\d{2})\b/);
   if (dateMatch) {
-    documentDate = dateMatch[1];
+    documentDate = normalizeToIsoDate(dateMatch[1]);
   }
 
-  // 6. Party Names
-  let partyName = '';
-  let counterpartyName = '';
+  // 6. Party Names (prioritize VENDOR/Supplier/Sold By labels, reject INVOICE/TEST SAMPLE)
+  const isInvalidPartyCandidate = (val: string) =>
+    /(?:TAX\s*INVOICE|INVOICE|TEST\s*SAMPLE|DISCREPANCY\s*SIMULATOR)/i.test(val);
 
-  for (const line of lines) {
-    if (
-      /(?:Pvt\.?\s*Ltd|Private\s*Limited|Limited|LLP|Technologies|Steels|Infra|Corporation|Bank)/i.test(
-        line
-      ) &&
-      !line.includes('BILLED') &&
-      !line.includes('SHIPPED') &&
-      !line.includes('RECIPIENT')
-    ) {
-      if (!partyName) {
-        partyName = line.replace(/^(?:FOR|VENDOR:?|M\/S:?)\s*/i, '').trim();
+  let partyName = '';
+  let counterpartyName: string | null = null;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const vendorLabelMatch = line.match(/^(?:VENDOR|SUPPLIER|SOLD\s*BY|ISSUER)\s*[:\-]\s*(.+)$/i);
+    if (vendorLabelMatch && vendorLabelMatch[1].trim()) {
+      const candidate = vendorLabelMatch[1].trim();
+      if (!isInvalidPartyCandidate(candidate)) {
+        partyName = candidate;
+        break;
       }
     }
-    if (/(?:BILLED|SHIPPED|RECIPIENT|BUYER DETAILS)/i.test(line)) {
-      const idx = lines.indexOf(line);
-      if (idx !== -1 && lines[idx + 1]) {
-        counterpartyName = lines[idx + 1].replace(/^(?:M\/S:?)\s*/i, '').trim();
+  }
+
+  if (!partyName) {
+    for (const line of lines) {
+      if (
+        /(?:Pvt\.?\s*Ltd|Private\s*Limited|Limited|LLP|Technologies|Steels|Infra|Corporation|Bank|Fabricators|Enterprises|Industries|Traders)/i.test(
+          line
+        ) &&
+        !line.includes('BILLED') &&
+        !line.includes('SHIPPED') &&
+        !line.includes('RECIPIENT') &&
+        !isInvalidPartyCandidate(line)
+      ) {
+        partyName = line.replace(/^(?:FOR|VENDOR:?|SUPPLIER:?|M\/S:?)\s*/i, '').trim();
+        break;
+      }
+    }
+  }
+
+  // Fallback: line immediately before supplier GSTIN if not an invoice title
+  if (!partyName && primaryGstin) {
+    const gstinIdx = lines.findIndex((l) => l.includes(primaryGstin));
+    if (gstinIdx > 0 && !isInvalidPartyCandidate(lines[gstinIdx - 1])) {
+      partyName = lines[gstinIdx - 1].replace(/^(?:VENDOR|SUPPLIER|M\/S)\s*[:\-]?\s*/i, '').trim();
+    }
+  }
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/(?:BILLED\s*TO|SHIPPED\s*TO|RECIPIENT|BUYER\s*DETAILS|CUSTOMER\s*NAME)/i.test(line)) {
+      const next = lines[i + 1]?.replace(/^(?:M\/S:?)\s*/i, '').trim();
+      if (next && !isInvalidPartyCandidate(next)) {
+        counterpartyName = next;
+        break;
       }
     }
   }
@@ -192,10 +246,7 @@ export function parseRealOcrText(
     partyName =
       lines.length === 0
         ? 'No readable text detected (blur/glare)'
-        : lines[0] || 'Primary Party';
-  }
-  if (!counterpartyName) {
-    counterpartyName = 'ABC Private Limited';
+        : '';
   }
 
   // 7. Amounts & Taxes
@@ -215,24 +266,27 @@ export function parseRealOcrText(
       /(?:Service\s*Value\s*\(Taxable\))[:\s=₹%]*([0-9,]+(?:\.[0-9]{2})?)/i
     );
 
-  const cgst = parseAmountFromPattern(
-    /(?:Central\s*(?:GST|Tax)|CGST)[^0-9\n]*?(?:@\s*[0-9.]+%)?[^0-9\n]*?([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{2}))/i
-  );
-
-  const sgst = parseAmountFromPattern(
-    /(?:State\s*(?:GST|Tax)|SGST)[^0-9\n]*?(?:@\s*[0-9.]+%)?[^0-9\n]*?([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{2}))/i
-  );
-
-  const igst = parseAmountFromPattern(
-    /(?:Integrated\s*(?:GST|Tax)|IGST)[^0-9\n]*?(?:@\s*[0-9.]+%)?[^0-9\n]*?([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{2}))/i
-  );
-
-  let totalAmount =
+  const cgst =
     parseAmountFromPattern(
-      /(?:GRAND\s*TOTAL|INVOICE\s*VALUE|NET\s*PAYABLE|Total\s*Amount)[^0-9]{0,40}([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{2}))/i
+      /(?:Stated\s*)?(?:Central\s*(?:GST|Tax)|CGST)[^0-9\n]*?(?:\([^)]*\))?[:\s=₹%]*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)/i
+    ) ?? 0;
+
+  const sgst =
+    parseAmountFromPattern(
+      /(?:Stated\s*)?(?:State\s*(?:GST|Tax)|SGST)[^0-9\n]*?(?:\([^)]*\))?[:\s=₹%]*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)/i
+    ) ?? 0;
+
+  const igst =
+    parseAmountFromPattern(
+      /(?:Stated\s*)?(?:Integrated\s*(?:GST|Tax)|IGST)[^0-9\n]*?(?:\([^)]*\))?[:\s=₹%]*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)/i
+    ) ?? 0;
+
+  const totalAmount =
+    parseAmountFromPattern(
+      /(?:Invoice\s*Printed\s*Grand\s*Total|GRAND\s*TOTAL|INVOICE\s*VALUE|NET\s*PAYABLE|Total\s*Amount)[^0-9\n]{0,40}([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)/i
     ) ||
-    (taxableValue && (cgst || igst)
-      ? taxableValue + (cgst || 0) + (sgst || 0) + (igst || 0)
+    (taxableValue !== null
+      ? taxableValue + cgst + sgst + igst
       : null);
 
   // 8. Place of Supply & State Code

@@ -588,9 +588,14 @@ export async function createApp() {
       > = [
           {
             text: `Perform a STRICT VERBATIM extraction of the attached financial/compliance document "${name}".
-Copy every identifier, party name, date, line item, and currency figure verbatim without modifying, rounding, or guessing.
-If a numeric field is not present, return null. If a text field is absent, return "Not found in document".
-Verify GST/tax arithmetic: ONLY add entries to anomaliesDetected if there is an actual mathematical mismatch, duplicate entry, or missing mandatory tax ID; leave anomaliesDetected as [] if all extracted figures reconcile cleanly.`,
+EXTRACTION RULES:
+1. Extract ONLY text visibly present in the document. NEVER invent, guess, or use default/mock names (such as "ABC Private Limited"). If buyer/counterparty or any text field is absent, return null.
+2. Never capture document headings/titles containing "TAX INVOICE", "INVOICE", or "TEST SAMPLE" as partyName; extract the vendor from "VENDOR:", "Supplier", "Sold By", or the entity name beside the supplier GSTIN.
+3. Convert documentDate to yyyy-mm-dd format (e.g., 18-Nov-2026 -> 2026-11-18).
+4. GSTIN regex: ^\\d{2}[A-Z]{5}\\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$. Copy GSTIN verbatim even when its checksum is invalid; derive PAN from GSTIN chars 3-12 if PAN is not printed separately.
+5. Strip ₹, commas, and Indian lakh formatting into plain numbers. Return 0 for absent tax components (cgst, sgst, igst), and NEVER overwrite the printed grand total (totalAmount) with the computed total.
+6. Verify GST/tax arithmetic: if taxableValue + cgst + sgst + igst != totalAmount, record the exact discrepancy in anomaliesDetected.
+7. For each extracted field in fieldAudit, return { value, confidence (0-1), source_text (exact line from source), needs_review (true if confidence < 0.7) }.`,
           },
         ];
 
