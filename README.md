@@ -1,20 +1,27 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# FinSight — Smart CA Practice & Compliance Management
 
-# Run and deploy your AI Studio app
+Enterprise Chartered Accountancy practice management, GST compliance, and real-time invoice OCR platform for **A Y & COMPANY – Chartered Accountants**.
 
-This contains everything you need to run your app locally.
-
-View your app in AI Studio: https://ai.studio/apps/bfa45d96-aef3-44c6-90f7-cc8bfbf7df77
+## Key Features
+- **AI Document Scanner & Batch OCR**: Multimodal Gemini extraction with automatic local Tesseract 5.5 OCR failover, GSTIN Luhn modulo-36 checksum validation, Section 17(5) blocked ITC radar, GSTR-2B reconciliation, Tally Prime XML (single & batch) export, and Purchase Register CSV export.
+- **FinSight AI Copilot**: Grounded practice intelligence, document Q&A, and confirmable workspace actions (`create_client`, `log_document`, `create_compliance_task`, `create_staff_task`, `draft_reminder`).
+- **Compliance & Live GSTR-3B Working**: Statutory calendar alongside real-time Table 3.1(a) Output Tax vs. Table 4(A)(5) Eligible ITC computation.
+- **Reminders & Client Portal**: One-click WhatsApp (`wa.me`) and Email (`mailto:`) client follow-up dispatch with audit logging.
+- **Dual Persistence**: Firebase Authentication + Cloud Firestore (`firestore.rules`) with Local Workspace fallback (`localStorage`).
 
 ## Run Locally
-
-**Prerequisites:**  Node.js
-
-
 1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+   ```bash
+   npm install
+   ```
+2. Configure `.env` with `GEMINI_API_KEY`.
+3. Start the server (`http://localhost:3000`):
+   ```bash
+   npm run dev
+   ```
+4. Verify TypeScript, build, and invoice OCR regression tests:
+   ```bash
+   npm run lint
+   npm run build
+   npx tsx scripts/test_invoice_ocr.ts
+   ```
